@@ -2,6 +2,8 @@
 
 Status: planning survey (2026-12-08). Not a decision record; nothing here is committed product
 guidance. Path references are repo-relative and were verified against the tree on this date.
+Downstream artifacts: [PRD.md](PRD.md), [PLAN.md](PLAN.md), [EPIC.md](EPIC.md) (drafts; the
+PRD takes the defaults this survey left open — check its Decisions section).
 
 Request: "user can edit the text of a previous message they sent."
 
@@ -88,16 +90,16 @@ Branching machinery (what the non-destructive edit would reuse):
 
 Provider capability matrix (observed this pass):
 
-| Adapter  | rollback | fork | fork-from-turn | portable handoff |
-| -------- | -------- | ---- | -------------- | ---------------- |
-| Claude   | yes      | yes  | yes            | (native)         |
-| Codex    | yes      | yes  | yes            | (native)         |
-| pi       | yes      | yes  | yes            | yes              |
-| opencode | yes      | yes  | yes            | yes              |
-| kiro     | inherits ACP (yes) | yes | yes     | inherits ACP     |
-| cursor   | yes      | no   | no             | yes              |
-| ACP      | yes      | no   | no             | yes              |
-| muse     | no       | no   | no             | yes              |
+| Adapter  | rollback           | fork | fork-from-turn | portable handoff |
+| -------- | ------------------ | ---- | -------------- | ---------------- |
+| Claude   | yes                | yes  | yes            | (native)         |
+| Codex    | yes                | yes  | yes            | (native)         |
+| pi       | yes                | yes  | yes            | yes              |
+| opencode | yes                | yes  | yes            | yes              |
+| kiro     | inherits ACP (yes) | yes  | yes            | inherits ACP     |
+| cursor   | yes                | no   | no             | yes              |
+| ACP      | yes                | no   | no             | yes              |
+| muse     | no                 | no   | no             | yes              |
 
 Notable: **branch-edit has better provider coverage than the existing destructive edit** — muse
 cannot roll back (so Edit from here fails there) but can do a portable-fork branch. The ACP row
@@ -137,7 +139,7 @@ the other — that is exactly its `fork_delta_summary` purpose.
 
 **Relationship to `/fork`, `/side`, `/btw`?**
 Reuse, don't re-invent: branch-edit is `forkThreadFromRun` at the turn boundary + auto-send of
-the *edited* text — side chat already proves the fork-wait-send composition (including retry and
+the _edited_ text — side chat already proves the fork-wait-send composition (including retry and
 cleanup), and the timeline fork button already resolves the source run. `/btw` is just `/side`,
 so it needs no separate handling. Side-chat promotion (making a side chat the mainline) is
 adjacent, and a guard already exists to prevent fork-promoting a side chat unintentionally
@@ -156,14 +158,15 @@ Add **"Edit & branch"** next to the existing "Edit from here":
    client-runtime workflow composing existing commands (or one thin server service if atomicity of
    fork+edit+send matters), UI entry points, i18n.
 
-Design decisions this shape leaves open (operator input needed):
+Design decisions this shape leaves open (resolved as defaults D1–D6 in
+[PRD.md](PRD.md); operator overrides welcome):
 
 1. Worktree policy. Forks inherit the source's worktree and branch
    (`ThreadForkService.ts:110`), so both "branches" share files. Fine for conversation-only
    divergence (side-chat precedent), wrong when the user expects two code directions. Option:
    allocate a managed worktree for edit-branches (the fork+`branch`+`workspaceStrategy`
    client-command path already exists). My default: share for v1, say so in the dialog copy.
-2. Fork-before-turn vs fork-through-turn. "Edit prompt N" must fork *before* turn N and send the
+2. Fork-before-turn vs fork-through-turn. "Edit prompt N" must fork _before_ turn N and send the
    edited text, not fork through turn N (which would include turn N's answer). `ForkThreadInput`
    carrying the starting message suggests the boundary is supported, and Claude accepts a
    resume-at-message cursor (`resumeSessionAt`, `Adapters/ClaudeAdapterV2.ts:1437,1854-1878`),
