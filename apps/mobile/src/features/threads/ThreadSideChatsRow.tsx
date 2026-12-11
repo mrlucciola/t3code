@@ -12,7 +12,7 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
 /**
  * The thread's side chats. Each opens as a normal thread, so its approvals and questions can be
- * answered from the phone; a long press deletes one.
+ * answered from the phone; a long press renames or deletes one.
  */
 export function ThreadSideChatsRow(props: {
   readonly environmentId: EnvironmentId;
@@ -20,7 +20,7 @@ export function ThreadSideChatsRow(props: {
 }) {
   const sideChats = useSideChats({ environmentId: props.environmentId, threadId: props.threadId });
   const openLinkedThread = useOpenLinkedThread();
-  const { confirmDeleteThread } = useThreadListActions();
+  const { confirmDeleteThread, renameThread } = useThreadListActions();
   const gt = useGT();
   if (sideChats.length === 0) return null;
   return (
@@ -53,6 +53,7 @@ export function ThreadSideChatsRow(props: {
                 shouldOpenOnLongPress
                 title={sideChat.title}
                 actions={[
+                  { id: "rename", title: gt`Rename side chat`, image: "pencil" },
                   {
                     id: "delete",
                     title: gt`Delete side chat`,
@@ -61,6 +62,7 @@ export function ThreadSideChatsRow(props: {
                   },
                 ]}
                 onPressAction={({ nativeEvent }) => {
+                  if (nativeEvent.event === "rename") renameThread(sideChat);
                   if (nativeEvent.event === "delete") confirmDeleteThread(sideChat);
                 }}
               >
@@ -74,8 +76,12 @@ export function ThreadSideChatsRow(props: {
                         : gt`Open side chat ${{ title: sideChat.title }}, needs input`
                   }
                   className="max-w-48 flex-row items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1"
-                  accessibilityActions={[{ name: "delete", label: gt`Delete side chat` }]}
+                  accessibilityActions={[
+                    { name: "rename", label: gt`Rename side chat` },
+                    { name: "delete", label: gt`Delete side chat` },
+                  ]}
                   onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === "rename") renameThread(sideChat);
                     if (event.nativeEvent.actionName === "delete") confirmDeleteThread(sideChat);
                   }}
                   onPress={() =>
