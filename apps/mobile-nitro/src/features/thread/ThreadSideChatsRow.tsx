@@ -10,12 +10,12 @@ import { ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { confirmDeleteThread } from "../home/threadListActions.ts";
+import { confirmDeleteThread, renameThread } from "../home/threadListActions.ts";
 import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
 
 /**
  * apps/mobile's ThreadSideChatsRow: the parent thread's side chats. Each opens as a normal thread
- * so its approvals and questions can be answered; a long press deletes one.
+ * so its approvals and questions can be answered; a long press renames or deletes one.
  */
 export function ThreadSideChatsRow(props: {
   readonly sideChats: ReadonlyArray<EnvironmentThreadShell>;
@@ -62,6 +62,7 @@ export function ThreadSideChatsRow(props: {
               <ContextMenu
                 key={sideChat.id}
                 items={[
+                  { id: "rename", title: m(msg("Rename side chat")), systemImage: "pencil" },
                   {
                     id: "delete",
                     title: m(msg("Delete side chat")),
@@ -70,6 +71,7 @@ export function ThreadSideChatsRow(props: {
                   },
                 ]}
                 onSelect={(id) => {
+                  if (id === "rename") void renameThread(sideChat);
                   if (id === "delete") void confirmDeleteThread(sideChat);
                 }}
               >
