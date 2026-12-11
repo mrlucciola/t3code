@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { useClosedViewStore } from "../../closedViewStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
+import { useRenameThread } from "../../hooks/useRenameThread";
 import { useClientSettings } from "../../hooks/useSettings";
 import { releaseComposerDraftUploads } from "../../lib/composerDraftUploads";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -96,6 +97,8 @@ export default function SideThreadPane(props: {
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const [deleting, setDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const renameThread = useRenameThread();
   // Closing an unused side chat deletes it, which would leave the link unreadable.
   const canAddToChat = shell !== null && shell.latestUserMessageAt !== null;
   const addToChat = () => {
@@ -161,7 +164,42 @@ export default function SideThreadPane(props: {
     >
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
-          <h2 className="min-w-0 flex-1 truncate text-xs font-medium">{title}</h2>
+          {renaming && shell !== null ? (
+            <input
+              autoFocus
+              dir="auto"
+              aria-label={gt`Side chat title`}
+              className="min-w-0 flex-1 rounded-sm bg-transparent text-xs font-medium outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+              defaultValue={shell.title}
+              onFocus={(event) => event.currentTarget.select()}
+              onBlur={(event) => {
+                setRenaming(false);
+                renameThread(threadRef, shell.title, event.currentTarget.value);
+              }}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.currentTarget.value = shell.title;
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          ) : (
+            <h2
+              className="min-w-0 flex-1 truncate text-xs font-medium"
+              onDoubleClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                if (canOperate && shell !== null) setRenaming(true);
+              }}
+            >
+              {title}
+            </h2>
+          )}
           <SharedTooltipTrigger
             render={
               <Button

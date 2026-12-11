@@ -16,15 +16,16 @@ import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type {
-  ContextMenuItem,
-  EnvironmentId,
-  IssueTrackerKind,
-  PreviewSessionSnapshot,
-  ProjectId,
-  PullRequestState,
-  ResolvedKeybindingsConfig,
-  ThreadId,
+import {
+  AuthOrchestrationOperateScope,
+  type ContextMenuItem,
+  type EnvironmentId,
+  type IssueTrackerKind,
+  type PreviewSessionSnapshot,
+  type ProjectId,
+  type PullRequestState,
+  type ResolvedKeybindingsConfig,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
@@ -85,7 +86,9 @@ import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { readLocalApi } from "~/localApi";
+import { useRenameThread } from "~/hooks/useRenameThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useEnvironmentScope } from "~/state/session";
 import { Button } from "~/components/ui/button";
 import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Kbd } from "~/components/ui/kbd";
@@ -993,9 +996,9 @@ interface RightPanelTabHandlers {
   onActivate: (surface: RightPanelSurface, extendSelection: boolean) => void;
   onClose: (surface: RightPanelSurface) => void;
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
-  onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
+  onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface, canRename: boolean) => void;
   onStartRename: (surfaceId: string) => void;
-  onFinishRename: (surfaceId: string, title: string) => void;
+  onFinishRename: (surface: RightPanelSurface, originalTitle: string, title: string) => void;
 }
 
 // Chromium on Linux only suppresses primary-selection paste when mouseup is cancelled.
@@ -1022,7 +1025,8 @@ function RightPanelTab(
     environmentId: EnvironmentId | null;
     pullRequestStatusSeed: PullRequestTabStatusSeed | undefined;
     renaming: boolean;
-    canRename: boolean;
+    canRenameDevice: boolean;
+    canOperate: boolean;
     ownsDesktopTitleBar: boolean;
   },
 ) {
@@ -1070,6 +1074,10 @@ function RightPanelTab(
         ? sideChatShell.title
         : formatSubagentDisplayTitle(sideChatShell.title);
   const sideChatState = sideChatTabState(sideChatShell);
+  const canRename =
+    surface.kind === "device"
+      ? props.canRenameDevice
+      : sideChatShell?.lineage.sideChat === true && props.canOperate;
   const content = (
     <>
       <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
@@ -1114,14 +1122,14 @@ function RightPanelTab(
       )}
       {props.renaming ? (
         <input
-          aria-label={gt`Device tab name`}
+          aria-label={surface.kind === "device" ? gt`Device tab name` : gt`Side chat title`}
           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
           defaultValue={title}
           ref={(element) => {
             element?.focus();
             element?.select();
           }}
-          onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
+          onBlur={(event) => onFinishRename(surface, title, event.currentTarget.value)}
           onKeyDown={(event) => {
             event.stopPropagation();
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1138,7 +1146,7 @@ function RightPanelTab(
             <button
               type="button"
               onDoubleClick={(event) => {
-                if (!event.shiftKey && surface.kind === "device" && props.canRename) {
+                if (!event.shiftKey && canRename) {
                   onStartRename(surface.id);
                 }
               }}
@@ -1179,7 +1187,7 @@ function RightPanelTab(
       onMouseDown={preventTabMiddleButtonDefault}
       onMouseUp={preventTabMiddleButtonDefault}
       onAuxClick={(event) => onAuxClick(event, surface)}
-      onContextMenu={(event) => onContextMenu(event, surface)}
+      onContextMenu={(event) => onContextMenu(event, surface, canRename)}
       {...listeners}
       ref={setNodeRef}
       style={{ transform: translation, transition }}
@@ -1211,7 +1219,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
-  const [renamingDevice, setRenamingDevice] = useState<string | null>(null);
+  const [renamingSurfaceId, setRenamingSurfaceId] = useState<string | null>(null);
+  const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const renameThread = useRenameThread();
   const [selection, setSelection] = useState<{
     scope: RightPanelTabsProps["selectionScope"];
     anchorId: string;
@@ -1397,7 +1407,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     action.onClick();
   };
 
-  const handleTabContextMenu = async (event: ReactMouseEvent, surface: RightPanelSurface) => {
+  const handleTabContextMenu = async (
+    event: ReactMouseEvent,
+    surface: RightPanelSurface,
+    canRename: boolean,
+  ) => {
     event.preventDefault();
     event.stopPropagation();
 
@@ -1411,8 +1425,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
     }
-    if (surface.kind === "device" && props.onRenameDevice)
-      items.push({ id: "rename", label: gt`Rename` });
+    if (canRename) items.push({ id: "rename", label: gt`Rename` });
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: gt`Copy path` });
     }
@@ -1469,7 +1482,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         }
         break;
       case "rename":
-        setRenamingDevice(surface.id);
+        setRenamingSurfaceId(surface.id);
         break;
       case "copy-path":
         if (surface.kind === "file" && surface.attachment === undefined) {
@@ -1531,15 +1544,22 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const onCloseTab = useStableCallback(props.onCloseSurface);
   const onTabAuxClick = useStableCallback(handleTabAuxClick);
   const onTabContextMenu = useStableCallback(
-    (event: ReactMouseEvent, surface: RightPanelSurface) => {
-      void handleTabContextMenu(event, surface);
+    (event: ReactMouseEvent, surface: RightPanelSurface, canRename: boolean) => {
+      void handleTabContextMenu(event, surface, canRename);
     },
   );
-  const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingDevice(surfaceId));
-  const onFinishRenameTab = useStableCallback((surfaceId: string, title: string) => {
-    props.onRenameDevice?.(surfaceId, title);
-    setRenamingDevice(null);
-  });
+  const onStartRenameTab = useStableCallback((surfaceId: string) =>
+    setRenamingSurfaceId(surfaceId),
+  );
+  const onFinishRenameTab = useStableCallback(
+    (surface: RightPanelSurface, originalTitle: string, title: string) => {
+      if (surface.kind === "device") props.onRenameDevice?.(surface.id, title);
+      if (surface.kind === "thread" && props.environmentId !== null) {
+        renameThread(scopeThreadRef(props.environmentId, surface.threadId), originalTitle, title);
+      }
+      setRenamingSurfaceId(null);
+    },
+  );
 
   // A newly active tab, or tabs that start overflowing, can sit outside the scrolled strip.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the active tab DOM node into view after it changes or the tab strip starts overflowing
@@ -1667,7 +1687,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     <RightPanelTab
                       key={surface.id}
                       surface={surface}
-                      dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
+                      dragDisabled={!props.onMoveSurfaces || renamingSurfaceId === surface.id}
                       active={surface.id === props.activeSurfaceId}
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
@@ -1689,8 +1709,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       theme={resolvedTheme}
                       environmentId={props.environmentId}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
-                      renaming={renamingDevice === surface.id}
-                      canRename={props.onRenameDevice !== undefined}
+                      renaming={renamingSurfaceId === surface.id}
+                      canRenameDevice={props.onRenameDevice !== undefined}
+                      canOperate={canOperate}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
                       onActivate={onActivateTab}
                       onClose={onCloseTab}
