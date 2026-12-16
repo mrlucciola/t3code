@@ -633,6 +633,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.pin": msg("Thread: Pin"),
   "thread.popout": msg("Thread: Pop Out into Window"),
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
+  "thread.rename": msg("Thread: Rename"),
   "thread.undo": msg("Thread: Undo"),
 };
 
