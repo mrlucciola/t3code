@@ -14,7 +14,7 @@ This skill covers 3 cases: a `sync` conflict, a `shrink` item, and a new fork fe
 - Rebuild the stack on trunk with `git rebase trunk`. At each stop, apply the rule for the class of the commit.
 - If an `upstream(...)` commit conflicts, take trunk's structure and apply the commit's intent again at its smallest. Example: trunk moved a component to selector atoms, so add one selector, not the old object.
 - If a `fork(...)` commit conflicts, it broke law 3. Redesign it as a registration line, a fork endpoint or a fork SQLite file. Do not hand-merge it.
-- If the tail `fork(env-bun)` conflicts, keep its `bun.lock` and take trunk's `package.json`, because `sync` builds the tail `package.json` again.
+- If the tail `fork(env-bun)` conflicts, take trunk's `package.json`, because `sync` builds the tail `package.json` again.
 - After the rebase, run `node fork/tools/sync.mjs`. If it exits 0, give the operator the steps in `fork/README.md`, section Operator steps.
 
 ## Shrink items

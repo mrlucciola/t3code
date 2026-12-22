@@ -1,5 +1,5 @@
 // Keeps the fork stack on the trunk tip, with the generated tail last.
-// Usage: node fork/tools/sync.mjs [--dry-run] [--head <ref>] [--regen-tail] [--finish]
+// Usage: node fork/tools/sync.mjs [--dry-run] [--head <ref>] [--regen-tail]
 // The core (`rebuild`) writes git objects only; `main` alone moves refs and runs the checks.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -10,7 +10,7 @@ import { regenFromRef } from "./regen.mjs";
 
 const SKILL = "fork/skills/fork-sync/SKILL.md";
 const TAIL_SUBJECT = (policy) =>
-  `fork(${policy.generated.feature}): regenerate package.json and bun.lock for bun`;
+  `fork(${policy.generated.feature}): regenerate package.json for bun`;
 
 const isTail = (c, policy) => c.class === "fork" && c.feature === policy.generated.feature;
 
@@ -69,30 +69,21 @@ export function replay(commits, onto) {
   return { tip: cur, results };
 }
 
-// `top`'s tree with `package.json` from regen and `bun.lock` set to `bunLock` (a blob, or null to keep top's).
-// Returns `oldTail` itself when it already has this parent and tree.
-export function buildTail(top, { oldTail = null, bunLock = null, policy = loadPolicy() } = {}) {
+// `top`'s tree with `package.json` from regen. Returns `oldTail` itself when it already has this
+// parent and tree, so a rerun keeps the same SHA.
+export function buildTail(top, { oldTail = null, policy = loadPolicy() } = {}) {
   const entries = git(["ls-tree", "-z", top], { raw: true }).split("\0").filter(Boolean);
   const pkgBlob = git(["hash-object", "-w", "--stdin"], { input: regenFromRef(top).text });
-  const set = new Map([["package.json", pkgBlob]]);
-  if (bunLock) set.set("bun.lock", bunLock);
-  const kept = entries.filter((e) => !set.has(e.slice(e.indexOf("\t") + 1)));
-  const added = [...set].map(([path, blob]) => `100644 blob ${blob}\t${path}`);
-  const tree = git(["mktree", "-z"], { input: [...kept, ...added].join("\0") + "\0" });
-  if (oldTail) {
-    const meta = commitMeta(oldTail);
-    const parent = git(["rev-parse", `${oldTail}^`]);
-    if (parent === top && meta.tree === tree) return oldTail;
-    return commitTree(tree, top, meta);
-  }
+  const kept = entries.filter((e) => e.slice(e.indexOf("\t") + 1) !== "package.json");
+  const added = `100644 blob ${pkgBlob}\tpackage.json`;
+  const tree = git(["mktree", "-z"], { input: [...kept, added].join("\0") + "\0" });
+  if (oldTail && git(["rev-parse", `${oldTail}^`]) === top && commitMeta(oldTail).tree === tree)
+    return oldTail;
   return git(["commit-tree", tree, "-p", top], { input: `${TAIL_SUBJECT(policy)}\n` });
 }
 
 // Pure core: head SHA in, new head SHA out. `onto` null replays on the stack's own base (--regen-tail).
-export function rebuild(
-  head,
-  { onto = null, bunLock = null, forecastOnly = false, policy = loadPolicy() } = {},
-) {
+export function rebuild(head, { onto = null, forecastOnly = false, policy = loadPolicy() } = {}) {
   const trunk = resolve(trunkRef(policy));
   const base = mergeBase(head, trunk);
   const commits = stack(base, head, policy);
@@ -103,25 +94,20 @@ export function rebuild(
   const conflicts = results.filter((r) => r.conflicts.length);
   const out = { trunk, base, head, commits, tails, results, conflicts, sha: null };
   if (forecastOnly || conflicts.length) return out;
-  const oldTail = tails.at(-1)?.sha ?? null;
-  const blob =
-    bunLock ?? (oldTail ? git(["rev-parse", `${oldTail}:bun.lock`], { allowFail: true }) : null);
-  out.sha = buildTail(tip, { oldTail, bunLock: blob, policy });
+  out.sha = buildTail(tip, { oldTail: tails.at(-1)?.sha ?? null, policy });
   return out;
 }
 
+// Current = one tail, last, changing exactly `package.json` to fresh regen output.
 export function tailIsCurrent(commits, policy = loadPolicy()) {
   const last = commits.at(-1);
   if (!last || !isTail(last, policy) || commits.filter((c) => isTail(c, policy)).length !== 1)
     return false;
+  const touched = git(["diff-tree", "-r", "--no-commit-id", "--name-only", last.sha]);
+  if (touched !== "package.json") return false;
   return (
     regenFromRef(`${last.sha}^`).text === git(["show", `${last.sha}:package.json`], { raw: true })
   );
-}
-
-function workTreeBunLock() {
-  const file = NodePath.join(REPO, "bun.lock");
-  return NodeFS.existsSync(file) ? git(["hash-object", "-w", "--", file]) : null;
 }
 
 // Moves the checked-out branch from `from` to `to`. Skip-worktree paths stay unwritten, because a
@@ -136,7 +122,7 @@ function moveBranch(from, to) {
   );
   const skipped = changed.filter((p) => skipAll.has(p));
   const inFrom = new Set(list(["ls-tree", "-r", "-z", "--name-only", from]));
-  // A work-tree file whose bytes already equal the blob in `to` (a fresh bun.lock) is not local work:
+  // A work-tree file whose bytes already equal the blob in `to` (a regenerated file) is not local work:
   // the blob holds those bytes, so reset the file to `from` and let the move write it back.
   for (const p of changed) {
     const file = NodePath.join(REPO, p);
@@ -190,44 +176,21 @@ export function rangeDiffSummary(oldRange, newRange) {
 }
 
 function parseArgs(argv) {
-  const opts = { dryRun: false, head: "HEAD", regenTail: false, finish: false };
+  const opts = { dryRun: false, head: "HEAD", regenTail: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--regen-tail") opts.regenTail = true;
-    else if (a === "--finish") opts.finish = true;
     else if (a === "--head" && argv[i + 1]) opts.head = argv[++i];
     else return null;
   }
   return opts;
 }
 
-function finish(policy) {
-  const head = resolve("HEAD");
-  const commits = stack(mergeBase(head, trunkRef(policy)), head, policy);
-  const last = commits.at(-1);
-  if (!last || !isTail(last, policy)) {
-    console.log(`law ${policy.laws.generated} generated: tail not last`);
-    return { ok: false, head };
-  }
-  const blob = workTreeBunLock();
-  if (!blob) {
-    console.log("sync: finish needs bun.lock in the work tree");
-    return { ok: false, head };
-  }
-  const next = buildTail(last.parents[0], { oldTail: last.sha, bunLock: blob, policy });
-  if (next === head) console.log("sync: finish: tail already holds the work tree bun.lock");
-  else
-    console.log(
-      `sync: finish: tail ${head.slice(0, 10)} -> ${next.slice(0, 10)} via ${moveBranch(head, next)}`,
-    );
-  return { ok: true, head: next };
-}
-
 function main(argv) {
   const opts = parseArgs(argv);
   if (!opts) {
-    console.error("usage: sync.mjs [--dry-run] [--head <ref>] [--regen-tail] [--finish]");
+    console.error("usage: sync.mjs [--dry-run] [--head <ref>] [--regen-tail]");
     return 2;
   }
   const policy = loadPolicy();
@@ -253,13 +216,6 @@ function main(argv) {
     console.log(failed.length ? `sync: FAIL ${failed.join(", ")}` : "sync: ok");
     return failed.length ? 1 : 0;
   };
-
-  if (opts.finish) {
-    const r = finish(policy);
-    if (!r.ok) return 1;
-    verify(r.head, null, null, false);
-    return done();
-  }
 
   const head = resolve(opts.head);
   const isHEAD = head === resolve("HEAD");
@@ -291,7 +247,7 @@ function main(argv) {
   }
   if (opts.dryRun) return 0;
 
-  const result = rebuild(head, { onto, bunLock: workTreeBunLock(), policy });
+  const result = rebuild(head, { onto, policy });
   if (result.sha === head) {
     console.log("sync: rebuild: no change");
     verify(head, base, head, true);
