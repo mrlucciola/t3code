@@ -1,5 +1,6 @@
 // What the fork owns and what it touches, from git alone (HEAD and the trunk ref).
-// `upstreamDebt` counts `upstream(...)` commits in the stack: changes still owed to trunk (law 8).
+// `giveBack` counts `upstream(...)` commits in the stack: changes to hand to trunk (law 8).
+// `behind` is the law 7 debt: trunk commits that the stack lacks.
 import { baseHasFn, commitChanges } from "./check.mjs";
 import { git, loadPolicy, mergeBase, stack, trunkRef } from "./lib.mjs";
 
@@ -42,7 +43,7 @@ export function own(policy = loadPolicy()) {
     ahead: count(`${trunk}..HEAD`),
     owned,
     touches,
-    upstreamDebt: commits.filter((c) => c.class === "upstream").length,
+    giveBack: commits.filter((c) => c.class === "upstream").length,
   };
 }
 
@@ -52,7 +53,7 @@ if (process.argv.includes("--json")) {
   console.log(JSON.stringify(r, (_, v) => (v === Infinity ? null : v), 2));
 } else {
   console.log(
-    `merge-base ${r.mergeBase.slice(0, 10)} behind ${r.behind} ahead ${r.ahead} upstream-debt ${r.upstreamDebt}`,
+    `merge-base ${r.mergeBase.slice(0, 10)} behind ${r.behind} ahead ${r.ahead} give-back ${r.giveBack}`,
   );
   console.log(`owned ${r.owned.length}`);
   for (const p of r.owned) console.log(`  ${p}`);
