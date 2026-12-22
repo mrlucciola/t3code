@@ -1,0 +1,1 @@
+node fork/tools/check.mjs --staged --msg "$1"
