@@ -1,0 +1,39 @@
+---
+name: fork-sync
+description: Make the fork-stack decisions that the fork tools cannot make. Use when `node fork/tools/sync.mjs` reports a conflict, when `node fork/tools/shrink.mjs` reports an item, or when you design a new fork feature.
+---
+
+# Fork sync
+
+This skill covers 3 cases: a `sync` conflict, a `shrink` item, and a new fork feature. The laws, the stack shape and the commands are in `fork/README.md`. Read it first.
+
+## Sync conflicts
+
+`sync` exits 2 on a conflict and changes no ref or file. It prints the conflicted files of each commit.
+
+- Rebuild the stack on trunk with `git rebase trunk`. At each stop, apply the rule for the class of the commit.
+- If an `upstream(...)` commit conflicts, take trunk's structure and apply the commit's intent again at its smallest. Example: trunk moved a component to selector atoms, so add one selector, not the old object.
+- If a `fork(...)` commit conflicts, it broke law 3. Redesign it as a registration line, a fork endpoint or a fork SQLite file. Do not hand-merge it.
+- If the tail `fork(env-bun)` conflicts, keep its `bun.lock` and take trunk's `package.json`, because `sync` builds the tail `package.json` again.
+- After the rebase, run `node fork/tools/sync.mjs`. If it exits 0, give the operator the steps in `fork/README.md`, section Operator steps.
+
+## Shrink items
+
+- If trunk absorbed a change, drop the commit: `git rebase --onto <sha>^ <sha>`. Then run `node fork/tools/sync.mjs --regen-tail`.
+- If a `fork(...)` change is general, reclassify it as `upstream(<topic>): ...` and move it below all `fork(...)` commits.
+- If trunk uses a fork feature name or its `fork_<feature>` flag, compare the two. If trunk ships the same behavior, drop the fork feature. Otherwise, rename the fork feature.
+- Keep each `upstream(...)` commit small, so that trunk can take it as one pull request (law 8).
+
+## New fork features
+
+- Start the feature with `node fork/tools/new-feature.mjs <feature> <package-dir>...`.
+- Put all fork code in `fork/<feature>/` or `<package-dir>/src/fork/<feature>/`.
+- If trunk code must call the feature, add a registration line: at most 2 added lines and 0 removed lines in the trunk file. Each line contains `/fork/<feature>/` or `// fork(<feature>)`.
+- Put fork wire data on a fork endpoint, not in `packages/contracts/**`.
+- Put fork data in a fork SQLite file, not in `apps/server/src/persistence/**`.
+- Read the `fork_<feature>` flag only on the server. A client that the fork did not build must keep working when the feature is on (law 4).
+
+## Fences
+
+- NEVER edit `fork/policy.json` to make a check pass. Change the fork commit instead.
+- NEVER commit with `--no-verify` or `VP_GIT_HOOKS=0`. If the `commit-msg` hook fails, fix the commit that it names.
