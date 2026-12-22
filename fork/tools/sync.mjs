@@ -136,12 +136,15 @@ function moveBranch(from, to) {
   );
   const skipped = changed.filter((p) => skipAll.has(p));
   const inFrom = new Set(list(["ls-tree", "-r", "-z", "--name-only", from]));
-  // An untracked file that already equals the blob `to` adds (the tail's bun.lock) is not local work.
+  // A work-tree file whose bytes already equal the blob in `to` (a fresh bun.lock) is not local work:
+  // the blob holds those bytes, so reset the file to `from` and let the move write it back.
   for (const p of changed) {
     const file = NodePath.join(REPO, p);
-    if (inFrom.has(p) || !NodeFS.existsSync(file)) continue;
+    if (!NodeFS.existsSync(file)) continue;
     const want = git(["rev-parse", `${to}:${p}`], { allowFail: true });
-    if (want && want === git(["hash-object", "--", file])) NodeFS.rmSync(file);
+    if (!want || want !== git(["hash-object", "--", file])) continue;
+    if (inFrom.has(p)) git(["checkout", from, "--", p]);
+    else NodeFS.rmSync(file);
   }
   if (skipped.length === 0) {
     git(["reset", "--keep", to]);
