@@ -30,7 +30,7 @@
   },
   "generated": {
     "feature": "env-bun",
-    "files": ["package.json", "bun.lock"],
+    "files": ["package.json"],
     "position": "last",
     "generator": "fork/tools/regen.mjs"
   },
