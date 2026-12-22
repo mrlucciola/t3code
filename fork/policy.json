@@ -26,7 +26,8 @@
   "registration": {
     "maxAddedLines": 2,
     "maxRemovedLines": 0,
-    "lineMustMatch": ["/fork/{feature}/", "// fork({feature})"]
+    "pathMarker": "/fork/{feature}/",
+    "commentMarker": "// fork({feature})"
   },
   "generated": {
     "feature": "env-bun",

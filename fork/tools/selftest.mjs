@@ -7,7 +7,7 @@ import { rules } from "./check.mjs";
 import { REPO, git, loadPolicy, resolve, trunkRef } from "./lib.mjs";
 
 const policy = loadPolicy();
-const SCRATCH = NodePath.join(REPO, ".tmp/fork-plan/turn3/u2");
+const SCRATCH = NodePath.join(REPO, ".tmp/fork-selftest");
 NodeFS.mkdirSync(SCRATCH, { recursive: true });
 const INDEX = NodePath.join(SCRATCH, "selftest.index");
 const CHECK = NodePath.join(REPO, "fork/tools/check.mjs");
@@ -139,6 +139,34 @@ expectRange(
   }),
   null,
 );
+// The marker must sit on a line that calls the feature, not on trunk code that only carries the comment.
+{
+  const main = "apps/web/src/main.tsx";
+  expectRange(
+    "addOnly bad (comment marker on trunk code)",
+    commit([BASE], "fork(x): register", {
+      [main]: at(main) + "export const off = 1; // fork(x)\n",
+    }),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly bad (path marker outside a string)",
+    commit([BASE], "fork(x): register", {
+      [main]: at(main) + "export const off = 1; // ./fork/x/\n",
+    }),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly good (import and call)",
+    commit([BASE], "fork(x): register", {
+      [main]:
+        at(main) + 'import { registerX } from "./fork/x/register";\nregisterX(); // fork(x)\n',
+    }),
+    null,
+  );
+}
 
 // generated
 const tailSubject = `fork(${policy.generated.feature}): regenerate`;
@@ -198,7 +226,22 @@ expectRange("generated good (no tail)", add("fork/x/a.txt"), null);
     " a",
   );
   expectRange("removable good", commit([a], "fork(b): add g", { "fork/b/g.txt": "g\n" }), null);
+  // B imports A without editing it: the replay without A applies, but B no longer builds.
+  const a2 = commit([BASE], "fork(a): add f", { "fork/a/f.ts": "export const f = 1;\n" });
+  expectRange(
+    "removable bad (B imports A)",
+    commit([a2], "fork(b): use a", { "fork/b/g.ts": 'import { f } from "../a/f";\n' }),
+    "removable",
+    "b -> a",
+  );
 }
+
+// fixup!: the hook accepts an autosquash subject; a range still rejects it until it is squashed.
+expectRange(
+  "subject bad (fixup in a range)",
+  commit([BASE], "fixup! fork(x): add a file", { "fork/x/a.txt": "a\n" }),
+  "subject",
+);
 
 // prove: the rule with a stub runner.
 {
@@ -254,6 +297,8 @@ expectRange("generated good (no tail)", add("fork/x/a.txt"), null);
   };
   staged("staged bad", "add a thing", "subject");
   staged("staged good", "fork(x): add a staged file", null);
+  staged("staged good (fixup)", "fixup! fork(x): add a staged file", null);
+  staged("staged bad (fixup of a bad subject)", "fixup! add a thing", "subject");
 }
 
 console.log(failed ? `selftest: ${failed} failed` : "selftest: ok");

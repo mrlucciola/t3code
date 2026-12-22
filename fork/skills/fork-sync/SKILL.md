@@ -28,7 +28,11 @@ This skill covers 3 cases: a `sync` conflict, a `shrink` item, and a new fork fe
 
 - Start the feature with `node fork/tools/new-feature.mjs <feature> <package-dir>...`.
 - Put all fork code in `fork/<feature>/` or `<package-dir>/src/fork/<feature>/`.
-- If trunk code must call the feature, add a registration line: at most 2 added lines and 0 removed lines in the trunk file. Each line contains `/fork/<feature>/` or `// fork(<feature>)`.
+- If trunk code must call the feature, add a registration line: at most 2 added lines and 0 removed lines in the trunk file.
+  - An import line holds `/fork/<feature>/` in its string, for example `import { registerX } from "./fork/x/register";`.
+  - A call line names a binding imported from that path and ends with `// fork(<feature>)`, for example `registerX(); // fork(x)`.
+  - Other code on the line fails `law 3 addOnly`, also when it carries the comment.
+- Do not reference the home of another feature. `law 2 removable` rejects it, because the features can then not be dropped one at a time.
 - Put fork wire data on a fork endpoint, not in `packages/contracts/**`.
 - Put fork data in a fork SQLite file, not in `apps/server/src/persistence/**`.
 - Read the `fork_<feature>` flag only on the server. A client that the fork did not build must keep working when the feature is on (law 4).
