@@ -122,28 +122,31 @@ function moveBranch(from, to) {
   );
   const skipped = changed.filter((p) => skipAll.has(p));
   const inFrom = new Set(list(["ls-tree", "-r", "-z", "--name-only", from]));
+  const staged = new Set(list(["diff", "--cached", "--name-only", "-z", from]));
   // A work-tree file whose bytes already equal the blob in `to` (a regenerated file) is not local work:
   // the blob holds those bytes, so reset the file to `from` and let the move write it back.
+  // A staged change in the path is local work that only the index holds, so keep it.
   for (const p of changed) {
     const file = NodePath.join(REPO, p);
-    if (!NodeFS.existsSync(file)) continue;
+    if (!NodeFS.existsSync(file) || staged.has(p)) continue;
     const want = git(["rev-parse", `${to}:${p}`], { allowFail: true });
     if (!want || want !== git(["hash-object", "--", file])) continue;
     if (inFrom.has(p)) git(["checkout", from, "--", p]);
     else NodeFS.rmSync(file);
   }
-  if (skipped.length === 0) {
-    git(["reset", "--keep", to]);
-    return "reset --keep";
-  }
-  // The same safety as `reset --keep`: refuse when a rewritten path holds local work.
+  // Refuse when a rewritten path holds local work. `reset --keep` alone overwrites an untracked
+  // file in a sparse checkout (git 2.49), so check before either move.
   const live = changed.filter((p) => !skipAll.has(p));
-  const dirty = new Set(list(["diff", "--name-only", "-z", from]));
+  const dirty = new Set([...list(["diff", "--name-only", "-z", from]), ...staged]);
   const blocked = live.filter(
     (p) => dirty.has(p) || (!inFrom.has(p) && NodeFS.existsSync(NodePath.join(REPO, p))),
   );
   if (blocked.length)
     throw new Error(`local changes in paths the sync rewrites: ${blocked.slice(0, 5).join(" ")}`);
+  if (skipped.length === 0) {
+    git(["reset", "--keep", to]);
+    return "reset --keep";
+  }
   git(["read-tree", "-m", from, to]);
   const inIndex = new Set(list(["ls-files", "-z"]));
   const reskip = skipped.filter((p) => inIndex.has(p));
