@@ -1,0 +1,56 @@
+{
+  "trunkRef": "trunk",
+  "subjects": {
+    "fork": "^fork\\(([a-z0-9][a-z0-9-]*)\\): \\S.*$",
+    "upstream": "^upstream\\(([a-z0-9][a-z0-9-]*)\\): \\S.*$"
+  },
+  "homes": ["fork/{feature}/**", "*/*/src/fork/{feature}/**"],
+  "toolingFeature": "tooling",
+  "toolingHomes": ["fork/**", ".vite-hooks/commit-msg"],
+  "closed": {
+    "all": ["apps/server/src/persistence/**"],
+    "fork": [
+      "packages/contracts/**",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "pnpm-lock.yaml",
+      "**/tsconfig*.json",
+      "vite.config.ts",
+      ".vite-hooks/pre-commit",
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".gitignore",
+      "apps/*/src/i18n/translations/*.json"
+    ]
+  },
+  "registration": {
+    "maxAddedLines": 2,
+    "maxRemovedLines": 0,
+    "lineMustMatch": ["/fork/{feature}/", "// fork({feature})"]
+  },
+  "generated": {
+    "feature": "env-bun",
+    "files": ["package.json", "bun.lock"],
+    "position": "last",
+    "generator": "fork/tools/regen.mjs"
+  },
+  "protocol": {
+    "file": "packages/contracts/src/environment.ts",
+    "pattern": "ORCHESTRATION_PROTOCOL_VERSION\\s*=\\s*(\\d+)"
+  },
+  "proveTriggers": ["packages/contracts/**", "packages/shared/src/keybindings.ts"],
+  "flagPrefix": "fork_",
+  "laws": {
+    "subject": 6,
+    "merge": 6,
+    "home": 6,
+    "closed": 3,
+    "addOnly": 3,
+    "migration": 5,
+    "generated": 2,
+    "removable": 2,
+    "protocol": 4,
+    "prove": 10,
+    "debt": 7
+  }
+}
