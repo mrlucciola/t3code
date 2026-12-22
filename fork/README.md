@@ -23,7 +23,7 @@ The commit subject sets the class of each commit. From bottom to top, the stack 
 
 - `upstream(<topic>): ...` commits hold changes that trunk should take.
 - `fork(<feature>): ...` commits hold what is only the fork's own.
-- `fork(env-bun): ...` is the generated tail. It holds only `package.json` and `bun.lock`, and it is always the last commit.
+- `fork(env-bun): ...` is the generated tail. It holds only `package.json`, and it is always the last commit. `bun.lock` is local and ignored.
 
 Fork code lives in `fork/<feature>/` and `<app-or-package>/src/fork/<feature>/`. A fork feature flag has the name `fork_<feature>`, and only the server reads it.
 
@@ -64,6 +64,6 @@ If `sync` reports a conflict, or `shrink` reports an item, follow `fork/skills/f
 
 Only the operator does these steps, because agents have no network access and do not push.
 
-1. After `sync`, refresh the lock file with `bun install --lockfile-only`, then run `node fork/tools/sync.mjs --finish`. This step needs the network.
-2. Push the backup tag that `sync` made with `git push origin <fork-backup tag>`, then push the branch with `git push --force-with-lease`.
-3. Run `vp config` to install the git hooks. Then make sure that `.vite-hooks/commit-msg` still exists.
+1. Push the backup tag that `sync` made with `git push origin <fork-backup tag>`, then push the branch with `git push --force-with-lease`.
+2. Run `./node_modules/.bin/vp config` to install the git hooks. Then make sure that `.vite-hooks/commit-msg` still exists.
+3. Keep `bun.lock` in `.git/info/exclude`. `bun install` makes it locally, and the fork does not track it.
