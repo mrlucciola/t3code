@@ -135,6 +135,14 @@ function moveBranch(from, to) {
       .map((l) => l.slice(2)),
   );
   const skipped = changed.filter((p) => skipAll.has(p));
+  const inFrom = new Set(list(["ls-tree", "-r", "-z", "--name-only", from]));
+  // An untracked file that already equals the blob `to` adds (the tail's bun.lock) is not local work.
+  for (const p of changed) {
+    const file = NodePath.join(REPO, p);
+    if (inFrom.has(p) || !NodeFS.existsSync(file)) continue;
+    const want = git(["rev-parse", `${to}:${p}`], { allowFail: true });
+    if (want && want === git(["hash-object", "--", file])) NodeFS.rmSync(file);
+  }
   if (skipped.length === 0) {
     git(["reset", "--keep", to]);
     return "reset --keep";
@@ -142,7 +150,6 @@ function moveBranch(from, to) {
   // The same safety as `reset --keep`: refuse when a rewritten path holds local work.
   const live = changed.filter((p) => !skipAll.has(p));
   const dirty = new Set(list(["diff", "--name-only", "-z", from]));
-  const inFrom = new Set(list(["ls-tree", "-r", "-z", "--name-only", from]));
   const blocked = live.filter(
     (p) => dirty.has(p) || (!inFrom.has(p) && NodeFS.existsSync(NodePath.join(REPO, p))),
   );
