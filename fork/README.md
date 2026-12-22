@@ -58,12 +58,12 @@ If `sync` reports a conflict, or `shrink` reports an item, follow `fork/skills/f
 | `prove`     | 10  |
 | `debt`      | 7   |
 
-`.vite-hooks/commit-msg` runs `node fork/tools/check.mjs --staged --msg "$1"` on each commit. `core.hooksPath` is an absolute path to the main checkout's `.vite-hooks/_`, so a linked worktree runs the main checkout's hook files.
+`.vite-hooks/commit-msg` runs `node fork/tools/check.mjs --staged --msg "$1"` on each commit. `core.hooksPath` is the relative path `.vite-hooks/_`, so each checkout runs its own hook files. A checkout without `.vite-hooks/_` runs no hooks. A branch without `.vite-hooks/commit-msg`, such as trunk, skips the law check.
 
 ## Operator steps
 
 Only the operator does these steps, because agents have no network access and do not push.
 
-1. Push the backup tag that `sync` made with `git push origin <fork-backup tag>`, then push the branch with `git push --force-with-lease`.
+1. Push the `fork-backup/*` tag that points at `origin/patch`, the commit that the push replaces, with `git push origin <tag>`. Then push the branch with `git push --force-with-lease=patch:<that commit> origin patch`. Then delete the other local `fork-backup/*` tags, because they point at heads that nobody pushed.
 2. Run `./node_modules/.bin/vp config` to install the git hooks. Then make sure that `.vite-hooks/commit-msg` still exists.
 3. Keep `bun.lock` in `.git/info/exclude`. `bun install` makes it locally, and the fork does not track it.
