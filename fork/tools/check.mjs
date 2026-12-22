@@ -71,22 +71,67 @@ function closed(c, { policy }) {
     .map((ch) => fail(policy, "closed", ch.path));
 }
 
-function addOnly(c, { policy, baseHas }) {
+const quoted = (text) => [...text.matchAll(/(["'`])((?:\\.|(?!\1).)*)\1/g)].map((m) => m[2]);
+
+// Local names that `text` imports from a module whose specifier holds `mark`.
+function namesImportedFrom(text, mark) {
+  const names = [];
+  for (const m of text.matchAll(/\bimport\s+([^;]*?)\s+from\s*(["'])([^"']*)\2/g)) {
+    if (!m[3].includes(mark)) continue;
+    const clause = m[1].replace(/\*\s+as\s+/g, "").replace(/\b[\w$]+\s+as\s+/g, "");
+    names.push(...(clause.match(/[A-Za-z_$][\w$]*/g) ?? []).filter((n) => n !== "type"));
+  }
+  return names;
+}
+
+// A registration line holds the feature's home path in a string, or names a binding imported from
+// that path before the comment marker. Other code on the line, comment or not, is a trunk edit.
+function registers(line, { pathMark, commentMark, names }) {
+  const cut = line.indexOf(commentMark);
+  const code = cut === -1 ? line : line.slice(0, cut);
+  if (code.trim() === "") return true;
+  if (quoted(code).some((s) => s.includes(pathMark))) return true;
+  return (
+    cut !== -1 &&
+    names.some((n) => new RegExp(`(^|[^\\w$])${n.replaceAll("$", "\\$")}([^\\w$]|$)`).test(code))
+  );
+}
+
+function addOnly(c, { policy, baseHas, readNew }) {
   if (!forkLike(c)) return [];
   const reg = policy.registration;
-  const marks = reg.lineMustMatch.map((m) => m.replaceAll("{feature}", featureOf(c)));
+  const mark = (m) => m.replaceAll("{feature}", featureOf(c));
+  const pathMark = mark(reg.pathMarker);
+  const commentMark = mark(reg.commentMarker);
   const tail = isTail(c, policy);
   return c.changes
     .filter(
       (ch) => ch.status !== "A" && baseHas(ch.path) && !(tail && isGenerated(ch.path, policy)),
     )
-    .filter(
-      (ch) =>
-        ch.removed > reg.maxRemovedLines ||
-        ch.added > reg.maxAddedLines ||
-        ch.addedLines.some((line) => !marks.some((m) => line.includes(m))),
-    )
+    .filter((ch) => {
+      if (ch.removed > reg.maxRemovedLines || ch.added > reg.maxAddedLines) return true;
+      const names = namesImportedFrom(readNew(c, ch.path) ?? "", pathMark);
+      return ch.addedLines.some((line) => !registers(line, { pathMark, commentMark, names }));
+    })
     .map((ch) => fail(policy, "addOnly", ch.path));
+}
+
+// Law 2: a feature that names another feature's home cannot be dropped without the other.
+// Relative specifiers resolve against the file; tooling owns all of `fork/`, so it is exempt.
+function dependsOn(c, { policy, features }) {
+  if (!forkLike(c) || featureOf(c) === policy.toolingFeature) return [];
+  const own = featureOf(c);
+  const hits = new Set();
+  for (const ch of c.changes) {
+    for (const s of ch.addedLines.flatMap(quoted)) {
+      const target = s.startsWith(".")
+        ? NodePath.posix.join(NodePath.posix.dirname(ch.path), s)
+        : s;
+      const m = /(?:^|\/)fork\/([a-z0-9][a-z0-9-]*)(?:\/|$)/.exec(target);
+      if (m && m[1] !== own && features.has(m[1])) hits.add(m[1]);
+    }
+  }
+  return [...hits].map((other) => fail(policy, "removable", `${own} -> ${other}`));
 }
 
 // Staged mode skips the position check: `sync` moves the tail back to the top.
@@ -116,7 +161,17 @@ function prove(c, { policy, mode, runProve }) {
   return code === 0 ? [] : [fail(policy, "prove", hit.path)];
 }
 
-export const rules = { subject, merge, migration, home, closed, addOnly, generated, prove };
+export const rules = {
+  subject,
+  merge,
+  migration,
+  home,
+  closed,
+  addOnly,
+  dependsOn,
+  generated,
+  prove,
+};
 
 export function checkCommit(commit, ctx) {
   return Object.values(rules).flatMap((rule) => rule(commit, ctx));
@@ -300,6 +355,11 @@ export function subjectFromMessage(text) {
   );
 }
 
+const featuresOf = (commits) => new Set(commits.filter(forkLike).map(featureOf));
+
+// `git commit --fixup` writes these prefixes; `rebase --autosquash` removes them. A range keeps rejecting them.
+const AUTOSQUASH = /^(?:(?:fixup|squash|amend)! )+/;
+
 function runStaged(msgFile, policy) {
   const subjectLine = subjectFromMessage(
     NodeFS.readFileSync(NodePath.resolve(process.cwd(), msgFile), "utf8"),
@@ -311,7 +371,7 @@ function runStaged(msgFile, policy) {
     sha: null,
     subject: subjectLine,
     parentCount: merging ? 2 : 1,
-    ...parseSubject(subjectLine, policy),
+    ...parseSubject(subjectLine.replace(AUTOSQUASH, ""), policy),
     changes,
   };
   const ctx = {
@@ -320,6 +380,8 @@ function runStaged(msgFile, policy) {
       base,
       changes.map((ch) => ch.path),
     ),
+    readNew: (_, path) => readAt("", path),
+    features: featuresOf([...stack(base, "HEAD", policy), commit]),
     mode: "staged",
     isLast: true,
     runProve: () => runNode("fork/tools/prove.mjs", ["--quick"]),
@@ -355,10 +417,13 @@ function runRange(spec, policy) {
     commits.flatMap((c) => c.changes.map((ch) => ch.path)),
   );
   const failures = [];
+  const features = featuresOf(commits);
   commits.forEach((c, i) => {
     const ctx = {
       policy,
       baseHas,
+      readNew: (commit, path) => readAt(commit.sha, path),
+      features,
       mode: "range",
       isLast: i === commits.length - 1,
       runRegen: (sha) => runNode(policy.generated.generator, ["--check", sha]),
@@ -367,11 +432,12 @@ function runRange(spec, policy) {
   });
   failures.push(...protocolRule({ policy, a, b, readFile: readAt }).map((f) => ({ ...f, sha: b })));
   failures.push(...removableRule({ policy, a, commits }));
-  const debt = git(["rev-list", "--count", `${a}..${trunkRef(policy)}`]);
+  // Debt is distance (law 7): trunk commits that `a` lacks. Not the `upstream(...)` commits (law 8).
+  const behind = git(["rev-list", "--count", `${a}..${trunkRef(policy)}`]);
   return {
     count: commits.length,
     failures,
-    info: [`law ${policy.laws.debt} debt: ${debt} upstream commits`],
+    info: [`law ${policy.laws.debt} debt: ${behind} trunk commits behind`],
   };
 }
 
