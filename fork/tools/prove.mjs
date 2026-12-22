@@ -1,7 +1,7 @@
 // Law 10: prove the fork stays wire- and data-compatible with trunk (laws 4, 5).
 // Usage: node fork/tools/prove.mjs [--trunk <sha>] [--quick] [--db <file>]
 // Extracts trunk sources at <sha> into .tmp/fork-prove/<sha>/, links the work tree's installed
-// third-party modules beside them, then runs prove-decode.ts and (unless --quick) prove-db.ts.
+// third-party modules beside them, then runs prove-decode.mjs and (unless --quick) prove-db.mjs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -136,9 +136,9 @@ const sha = resolve(opts.trunk ?? trunkRef());
 console.log(`trunk ${sha}`);
 const dir = ensureExtract(sha);
 const failed = [];
-if (!run("prove-decode.ts", ["--trunk-dir", dir])) failed.push("decode");
+if (!run("prove-decode.mjs", ["--trunk-dir", dir])) failed.push("decode");
 if (opts.quick) console.log("unverified prove-db: skipped by --quick");
-else if (!run("prove-db.ts", ["--trunk-dir", dir, ...(opts.db ? ["--db", opts.db] : [])]))
+else if (!run("prove-db.mjs", ["--trunk-dir", dir, ...(opts.db ? ["--db", opts.db] : [])]))
   failed.push("db");
 console.log(
   failed.length === 0 ? `PASS prove: ${sha}` : `FAIL law 10 prove: ${failed.join(", ")} at ${sha}`,

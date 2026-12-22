@@ -1,5 +1,5 @@
 // Law 4 wire proof: fork and trunk contracts load side by side and decode each other's payloads.
-// Usage: node fork/tools/prove-decode.ts --trunk-dir <extract> [--fork-contracts <packages/contracts/src>]
+// Usage: node fork/tools/prove-decode.mjs --trunk-dir <extract> [--fork-contracts <packages/contracts/src>]
 // The fork shell fixture is read from <fork-contracts>/../../client-runtime/src/state/, else the work tree's.
 // Exit 1 on any FAIL. `unverified` lines do not fail the run.
 import * as NodeFS from "node:fs";
@@ -9,13 +9,13 @@ import * as NodeURL from "node:url";
 import { REPO } from "./lib.mjs";
 
 const argv = process.argv.slice(2);
-const arg = (name: string) => {
+const arg = (name) => {
   const i = argv.indexOf(name);
   return i === -1 ? undefined : argv[i + 1];
 };
 const trunkArg = arg("--trunk-dir");
 if (!trunkArg)
-  throw new Error("usage: prove-decode.ts --trunk-dir <extract> [--fork-contracts <dir>]");
+  throw new Error("usage: prove-decode.mjs --trunk-dir <extract> [--fork-contracts <dir>]");
 const trunkDir = NodeFS.realpathSync(trunkArg);
 const forkContracts = NodeFS.realpathSync(
   arg("--fork-contracts") ?? `${REPO}/packages/contracts/src`,
@@ -23,15 +23,15 @@ const forkContracts = NodeFS.realpathSync(
 const forkRoot = NodePath.resolve(forkContracts, "../..");
 const isCopy = forkRoot !== NodePath.join(REPO, "packages");
 
-const dirUrl = (p: string) => NodeURL.pathToFileURL(p + "/").href;
+const dirUrl = (p) => NodeURL.pathToFileURL(p + "/").href;
 const trunkUrl = dirUrl(trunkDir);
 const forkRootUrl = dirUrl(forkRoot);
 const selfUrl = import.meta.url;
 // Bare imports from this script and from a fork copy outside the work tree resolve as the work tree's contracts would.
 const anchor = NodeURL.pathToFileURL(`${REPO}/packages/contracts/src/index.ts`).href;
-const isBare = (s: string) => !/^(\.|\/|[a-z]+:)/.test(s);
+const isBare = (s) => !/^(\.|\/|[a-z]+:)/.test(s);
 
-const trunkLoads = new Set<string>();
+const trunkLoads = new Set();
 NodeModule.registerHooks({
   resolve(spec, ctx, next) {
     const parent = ctx.parentURL ?? "";
@@ -47,14 +47,14 @@ NodeModule.registerHooks({
 });
 
 let failed = 0;
-const pass = (id: string, detail: string) => console.log(`PASS ${id}: ${detail}`);
-const fail = (law: number, id: string, detail: string) => {
+const pass = (id, detail) => console.log(`PASS ${id}: ${detail}`);
+const fail = (law, id, detail) => {
   failed++;
   console.log(`FAIL law ${law} ${id}: ${detail}`);
 };
-const unverified = (id: string, detail: string) => console.log(`unverified ${id}: ${detail}`);
-const short = (e: unknown) => String(e).replace(/\s+/g, " ").slice(0, 240);
-const rejects = (f: () => unknown) => {
+const unverified = (id, detail) => console.log(`unverified ${id}: ${detail}`);
+const short = (e) => String(e).replace(/\s+/g, " ").slice(0, 240);
+const rejects = (f) => {
   try {
     f();
     return false;
@@ -66,9 +66,9 @@ const rejects = (f: () => unknown) => {
 const Schema = await import("effect/Schema");
 const Fork = await import(NodeURL.pathToFileURL(`${forkContracts}/index.ts`).href);
 const Trunk = await import(`${trunkUrl}packages/contracts/src/index.ts`);
-const json = (s: unknown) => Schema.toCodecJson(s as any);
-const encode = (s: unknown, v: unknown) => Schema.encodeSync(json(s))(v as never) as any;
-const decode = (s: unknown, v: unknown) => Schema.decodeUnknownSync(json(s))(v) as any;
+const json = (s) => Schema.toCodecJson(s);
+const encode = (s, v) => Schema.encodeSync(json(s))(v);
+const decode = (s, v) => Schema.decodeUnknownSync(json(s))(v);
 const decodeTrunkCommand = Schema.decodeUnknownSync(Trunk.KeybindingCommand);
 
 // A1: both sides must run on the effect version trunk pins, or a pass proves nothing about trunk.
@@ -133,7 +133,7 @@ const FIXTURE = "client-runtime/src/state/orchestrationV2TestFixtures.ts";
 const fixturePath =
   [`${forkRoot}/${FIXTURE}`, `${REPO}/packages/${FIXTURE}`].find((p) => NodeFS.existsSync(p)) ??
   `${forkRoot}/${FIXTURE}`;
-let shellJson: any;
+let shellJson;
 if (!NodeFS.existsSync(fixturePath)) {
   unverified("A4 shell fork->trunk", `no fork fixture at ${fixturePath}`);
 } else {
@@ -158,8 +158,8 @@ if (!NodeFS.existsSync(fixturePath)) {
 }
 
 // A4/A5 server to client: ServerConfig.keybindings with every fork-only command.
-const forkCommands: string[] = [...(Fork.STATIC_KEYBINDING_COMMANDS ?? [])];
-const trunkCommands = new Set<string>(Trunk.STATIC_KEYBINDING_COMMANDS ?? []);
+const forkCommands = [...(Fork.STATIC_KEYBINDING_COMMANDS ?? [])];
+const trunkCommands = new Set(Trunk.STATIC_KEYBINDING_COMMANDS ?? []);
 const forkOnly = forkCommands.filter((c) => !trunkCommands.has(c));
 const shared = forkCommands.find((c) => trunkCommands.has(c));
 const shortcut = {
@@ -176,9 +176,9 @@ if (forkOnly.length === 0 || !shared) {
     `fork-only commands: ${forkOnly.length}, shared command: ${shared ?? "none"}`,
   );
 } else {
-  const field = (S: any) => S.ServerConfig.fields.keybindings;
+  const field = (S) => S.ServerConfig.fields.keybindings;
   const rules = [shared, ...forkOnly].map((command) => ({ command, shortcut }));
-  let payload: any;
+  let payload;
   try {
     payload = encode(field(Fork), rules);
   } catch (e) {
@@ -196,7 +196,7 @@ if (forkOnly.length === 0 || !shared) {
       fail(10, "A5 keybindings payload", `fork-only missing from payload: ${missing.join(", ")}`);
     try {
       const out = decode(field(Trunk), payload);
-      const kept = out.map((r: any) => r.command).join(",");
+      const kept = out.map((r) => r.command).join(",");
       if (kept === shared)
         pass("A4 keybindings fork->trunk", `trunk keeps ${shared}, drops ${forkOnly.join(", ")}`);
       else fail(4, "A4 keybindings fork->trunk", `trunk decoded [${kept}], want [${shared}]`);
@@ -207,11 +207,11 @@ if (forkOnly.length === 0 || !shared) {
 }
 
 // A4/A5 client to server: a trunk client upserts each trunk default keybinding on a fork server.
-let trunkUpsert: unknown;
+let trunkUpsert;
 {
   const sharedKb = `${trunkDir}/packages/shared/src/keybindings.ts`;
-  let defaults: any[] | undefined;
-  let loadError: unknown;
+  let defaults;
+  let loadError;
   try {
     if (NodeFS.existsSync(sharedKb))
       defaults = (await import(NodeURL.pathToFileURL(sharedKb).href)).DEFAULT_KEYBINDINGS;
@@ -241,7 +241,7 @@ let trunkUpsert: unknown;
       fail(
         4,
         "A4 upsert trunk->fork",
-        `fork refuses ${refused.length}/${payloads.length}: ${[...new Set(refused.map((p: any) => p.command))].slice(0, 8).join(", ")}`,
+        `fork refuses ${refused.length}/${payloads.length}: ${[...new Set(refused.map((p) => p.command))].slice(0, 8).join(", ")}`,
       );
   }
 }
@@ -270,7 +270,7 @@ if (shellJson) {
     (shared
       ? encode(Trunk.ServerUpsertKeybindingInput, { key: "f2", command: shared })
       : undefined);
-  const Strict = Fork.ServerUpsertKeybindingInput.mapFields((f: any) => ({
+  const Strict = Fork.ServerUpsertKeybindingInput.mapFields((f) => ({
     ...f,
     forkRequired: Schema.String,
   }));
@@ -291,7 +291,7 @@ if (shellJson) {
 // A2: every URL the trunk side loaded is in the extract or the linked third-party set.
 {
   const nm = `${trunkDir}/node_modules`;
-  const linked = new Set<string>();
+  const linked = new Set();
   for (const name of NodeFS.readdirSync(nm)) {
     const entries = name.startsWith("@")
       ? NodeFS.readdirSync(`${nm}/${name}`).map((s) => `${name}/${s}`)
@@ -299,7 +299,7 @@ if (shellJson) {
     for (const e of entries) linked.add(dirUrl(NodeFS.realpathSync(`${nm}/${e}`)));
   }
   const forkOwn = [dirUrl(`${REPO}/packages`), dirUrl(`${REPO}/apps`), forkRootUrl];
-  const bad: string[] = [];
+  const bad = [];
   for (const url of trunkLoads) {
     if (url.startsWith("node:") || url.startsWith(trunkUrl)) continue;
     if (forkOwn.some((p) => url.startsWith(p)) || ![...linked].some((p) => url.startsWith(p)))
