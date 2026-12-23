@@ -398,6 +398,30 @@ scenario("7 a pushed head that the push replaces gets a backup tag", () => {
   };
 });
 
+// Two syncs by two operators: the second sees only trunk change, so range-diff shows no `!`.
+scenario("8 the tail does not depend on who runs sync", () => {
+  reset();
+  setTrunk(T1);
+  sync();
+  const T2 = makeCommit(
+    T1,
+    { [README]: show(T1, README) + "Trunk line 2.\n" },
+    "docs: trunk advance 2",
+  );
+  setTrunk(T2);
+  const other = { GIT_AUTHOR_NAME: "Other Operator", GIT_AUTHOR_EMAIL: "other@invalid" };
+  const r = sync([], {
+    env: { ...other, GIT_COMMITTER_NAME: "Other Operator", GIT_COMMITTER_EMAIL: "other@invalid" },
+  });
+  const line =
+    r.out.split("\n").find((l) => l.startsWith("sync: range-diff")) ?? "no range-diff line";
+  return {
+    "ends ok": endOk(r),
+    "range-diff shows only =": /=\d+ !0 <0 >0$/.test(line),
+    note: line,
+  };
+});
+
 reset();
 NodeFS.rmSync(NodePath.join(SCRATCH, "scratch.index"), { force: true });
 console.log(`sync-test: ${failed ? `FAIL ${failed}` : "ok"}`);
