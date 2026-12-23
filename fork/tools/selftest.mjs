@@ -166,6 +166,32 @@ expectRange(
     }),
     null,
   );
+  expectRange(
+    "addOnly bad (call then trunk code)",
+    commit([BASE], "fork(x): register", {
+      [main]:
+        at(main) +
+        'import { registerX } from "./fork/x/register";\nregisterX(); off = true; // fork(x)\n',
+    }),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly bad (path string then trunk code)",
+    commit([BASE], "fork(x): register", {
+      [main]: at(main) + 'import "./fork/x/index"; off = true;\n',
+    }),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly good (JSX element)",
+    commit([BASE], "fork(x): register", {
+      [main]:
+        at(main) + 'import { XPanel } from "./fork/x/panel";\n<XPanel mode="a" /> // fork(x)\n',
+    }),
+    null,
+  );
 }
 
 // generated

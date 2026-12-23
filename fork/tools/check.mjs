@@ -84,17 +84,43 @@ function namesImportedFrom(text, mark) {
   return names;
 }
 
-// A registration line holds the feature's home path in a string, or names a binding imported from
-// that path before the comment marker. Other code on the line, comment or not, is a trunk edit.
+// `text` without the inside of each bracket pair, or null if the brackets do not balance.
+function outside(text, open, close) {
+  let depth = 0;
+  let out = "";
+  for (const ch of text) {
+    if (ch === close && --depth < 0) return null;
+    if (depth === 0) out += ch;
+    if (ch === open) depth++;
+  }
+  return depth === 0 ? out : null;
+}
+
+// One use of a fork binding: bare, called once, or one self-closing JSX element.
+// Arguments and JSX attributes are not checked.
+function onlyUses(code, names) {
+  const call = /^(?:await\s+)?([A-Za-z_$][\w$]*)(?:\.[\w$]+)*\s*(\(.*\))?$/s.exec(code);
+  if (call) return names.includes(call[1]) && (!call[2] || outside(call[2], "(", ")") === "()");
+  const jsx = /^<([A-Za-z_$][\w$]*)(?:\.[\w$]+)*(\s.*)?\/>$/s.exec(code);
+  const attrs = jsx && outside(jsx[2] ?? "", "{", "}");
+  return attrs !== null && names.includes(jsx[1]) && !/[<>]/.test(attrs);
+}
+
+// A registration line holds one statement before the comment marker: one that names the
+// feature's home path in a string, or one use of a binding imported from that path.
+// Other code on the line, comment or not, is a trunk edit.
 function registers(line, { pathMark, commentMark, names }) {
   const cut = line.indexOf(commentMark);
   const code = cut === -1 ? line : line.slice(0, cut);
-  if (code.trim() === "") return true;
+  const bare = code
+    .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""')
+    .trim()
+    .replace(/[;,]$/, "")
+    .trim();
+  if (bare === "") return true;
+  if (bare.includes(";")) return false;
   if (quoted(code).some((s) => s.includes(pathMark))) return true;
-  return (
-    cut !== -1 &&
-    names.some((n) => new RegExp(`(^|[^\\w$])${n.replaceAll("$", "\\$")}([^\\w$]|$)`).test(code))
-  );
+  return cut !== -1 && onlyUses(bare, names);
 }
 
 function addOnly(c, { policy, baseHas, readNew }) {
