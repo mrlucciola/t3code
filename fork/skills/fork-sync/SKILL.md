@@ -39,12 +39,16 @@ This skill covers 3 cases: a `sync` conflict, a `shrink` item, and a new fork fe
 
 ## Fork UI text
 
-- Do not use `<T>`, `gt`, `msg` or `useGT` in fork code. `gt generate` scans all of `apps/*/src`, so `vp run i18n:check` fails. Its fix edits `apps/*/src/i18n/translations/*.json`, and `law 3 closed` rejects that edit.
-- Do not write plain text in fork JSX. `t3code/no-untranslated-copy` rejects it in `apps/web/src` and `apps/mobile/src`.
+- Do not use `<T>`, `gt`, `msg` or `useGT` in fork code. This includes `msg` from `gt-i18n` in `apps/mobile-nitro`. `gt generate` scans all of `apps/*/src`, so `vp run i18n:check` fails. Its fix edits `apps/*/src/i18n/translations/*.json`, and `law 3 closed` rejects that edit.
+- Do not write plain text in fork JSX. `t3code/no-untranslated-copy` rejects it in `apps/web/src`, `apps/mobile/src` and `apps/mobile-nitro/src`.
 - Put the text of a feature in `<package-dir>/src/fork/<feature>/copy.json`, as `{ "<locale>": { "<key>": "<text>" } }`. Give every key an `en` value.
-- Get the locale with `useLocale()` from `gt-react` or `gt-react-native`, then use `copy[locale]?.[key] ?? copy.en[key]`. `useLocale` holds no message, so `gt generate` adds no key.
+- Get the locale with `useLocale()`, then use `copy[locale]?.[key] ?? copy.en[key]`. `useLocale` holds no message, so `gt generate` adds no key. Import it from:
+  - `gt-react` in `apps/web`;
+  - `gt-react-native` in `apps/mobile`;
+  - `apps/mobile-nitro/src/i18n/messages.ts` in `apps/mobile-nitro`.
 - To prove it, run `vp run i18n:check` and `vp run check <package-dir>/src/fork/<feature>`. Both must exit 0, with no change to a catalog.
-- The rule is unverified for `apps/mobile-nitro`.
+- A jsdom render test proved that the text follows a locale switch in `apps/web` and `apps/mobile-nitro`.
+- The switch is unverified in `apps/mobile`. Its tests replace `gt-react-native` with `gt-react-native/testing`, and the real package needs `react-native`.
 
 ## Fences
 
