@@ -65,6 +65,6 @@ If `sync` reports a conflict, or `shrink` reports an item, follow `fork/skills/f
 
 Only the operator does these steps, because agents have no network access and do not push.
 
-1. Push the `fork-backup/*` tag that points at `origin/patch`, the commit that the push replaces, with `git push origin <tag>`. Then push the branch with `git push --force-with-lease=patch:<that commit> origin patch`. Then delete the other local `fork-backup/*` tags, because they point at heads that nobody pushed.
+1. Push the `fork-backup/*` tag that points at `origin/patch`, the commit that the push replaces, with `git push origin <tag>`. `sync` makes this tag when the new head does not contain `origin/patch`. Then push the branch with `git push --force-with-lease=patch:<that commit> origin patch`. Then delete the other local `fork-backup/*` tags, because they point at heads that nobody pushed.
 2. Run `./node_modules/.bin/vp config` to install the git hooks. Then make sure that `.vite-hooks/commit-msg` still exists.
 3. Keep `bun.lock` in `.git/info/exclude`. `bun install` makes it locally, and the fork does not track it.

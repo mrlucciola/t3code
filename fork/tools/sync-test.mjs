@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { REPO, git as repoGit, loadPolicy, mergeBase, resolve, trunkRef } from "./lib.mjs";
+import { rebuild } from "./sync.mjs";
 
 const SCRATCH = NodePath.join(REPO, ".tmp/fork-sync-test");
 const CLONE = NodePath.join(SCRATCH, "work");
@@ -45,8 +46,10 @@ function toolsDir() {
 }
 const SYNC = NodePath.join(toolsDir(), "sync.mjs");
 
-const H0 = resolve("HEAD");
-const T0 = mergeBase(H0, resolve(trunkRef(policy)));
+const T0 = mergeBase(resolve("HEAD"), resolve(trunkRef(policy)));
+// HEAD as sync leaves it (tail last), so a fresh commit on top of the tail does not break case 1.
+const H0 = rebuild(resolve("HEAD"), { onto: T0, policy }).sha;
+if (!H0) throw new Error("HEAD does not replay cleanly on its own base");
 
 // The clone shares this repo's objects. Its git dir is separate and its template is empty,
 // because a sandbox can deny writes to `.git/config` and `.git/hooks`.
@@ -375,6 +378,23 @@ scenario("6 --regen-tail on an unchanged stack keeps the head", () => {
     "HEAD unchanged": after.head === before.head,
     "no new tag": after.tags === before.tags,
     "ends ok": endOk(r),
+  };
+});
+
+// The pushed head is a sibling of the local head (the stack was rewritten after the push).
+// The force push replaces it, so it needs a backup tag even when sync moves nothing.
+scenario("7 a pushed head that the push replaces gets a backup tag", () => {
+  const pushed = makeCommit(`${H0}^`, { [NEWFILE]: "pushed earlier\n" }, `${TAIL}old pushed tail`);
+  reset(pushed);
+  const r = sync();
+  const after = snapshot();
+  const r2 = sync();
+  const after2 = snapshot();
+  return {
+    "HEAD unchanged": after.head === H0,
+    "one backup tag, at the pushed head": after.tags === tagLine(pushed),
+    "ends ok": endOk(r),
+    "rerun adds no tag": after2.tags === after.tags && after2.head === H0 && endOk(r2),
   };
 });
 
