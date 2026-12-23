@@ -32,7 +32,7 @@ Fork code lives in `fork/<feature>/` and `<app-or-package>/src/fork/<feature>/`.
 Run each command from the repository root.
 
 - `own`: `node fork/tools/own.mjs [--json]` lists the files the fork adds and the trunk files it touches.
-- `sync`: `node fork/tools/sync.mjs [--dry-run]` replays the stack on the trunk tip, rebuilds the tail, then runs `check` and `prove`.
+- `sync`: `node fork/tools/sync.mjs [--dry-run]` replays the stack on `refs/heads/trunk`, rebuilds the tail, then runs `check` and `prove`. `git fetch trunk` does not move `refs/heads/trunk`. Before `sync`, move it to the target that you pick, `trunk/main` or a nightly tag: `git update-ref refs/heads/trunk <target>`. `sync` prints a warning when `refs/heads/trunk` lacks commits of `refs/remotes/trunk/main`.
 - `sync-test`: `node fork/tools/sync-test.mjs` runs `sync` in a throwaway clone and checks the refs, tags and work tree that it leaves.
 - `shrink`: `node fork/tools/shrink.mjs` lists absorbed commits, fork names that trunk uses, and `upstream(...)` commits to give back.
 - `new-feature`: `node fork/tools/new-feature.mjs <feature> <package-dir>...` creates `<package-dir>/src/fork/<feature>/` with a `fork_<feature>` flag reader.

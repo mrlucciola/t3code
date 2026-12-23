@@ -9,6 +9,8 @@ import { REPO, git, loadPolicy, mergeBase, resolve, stack, trunkRef } from "./li
 import { regenFromRef } from "./regen.mjs";
 
 const SKILL = "fork/skills/fork-sync/SKILL.md";
+// `git fetch trunk` moves this ref, not the trunk ref. The operator picks the target, so sync only warns.
+export const TRUNK_UPSTREAM = "refs/remotes/trunk/main";
 const TAIL_SUBJECT = (policy) =>
   `fork(${policy.generated.feature}): regenerate package.json for bun`;
 // The tail is generated, so who runs sync must not change it: range-diff then pairs it as `=`,
@@ -262,6 +264,11 @@ function main(argv) {
   console.log(
     `sync: read head ${head.slice(0, 10)} base ${base.slice(0, 10)} trunk ${trunk.slice(0, 10)} stack ${commits.length} tail ${tail ? tail.sha.slice(0, 10) : "none"}`,
   );
+  const lag = git(["rev-list", "--count", `${trunk}..${TRUNK_UPSTREAM}`], { allowFail: true });
+  if (lag && lag !== "0")
+    console.log(
+      `sync: warning: ${trunkRef(policy)} lacks ${lag} commits of ${TRUNK_UPSTREAM}; to sync onto them, run \`git update-ref ${trunkRef(policy)} <target>\` first`,
+    );
 
   if (!opts.regenTail && base === trunk && tailIsCurrent(commits, policy)) {
     console.log("sync: up to date");

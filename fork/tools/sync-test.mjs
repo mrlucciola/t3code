@@ -7,7 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { REPO, git as repoGit, loadPolicy, mergeBase, resolve, trunkRef } from "./lib.mjs";
-import { rebuild } from "./sync.mjs";
+import { TRUNK_UPSTREAM, rebuild } from "./sync.mjs";
 
 const SCRATCH = NodePath.join(REPO, ".tmp/fork-sync-test");
 const CLONE = NodePath.join(SCRATCH, "work");
@@ -78,6 +78,7 @@ function reset(pushed = H0) {
   git(["switch", "-q", "--discard-changes", "-C", "patch", H0]);
   git(["clean", "-fdq"]);
   setTrunk(T0);
+  git(["update-ref", "-d", TRUNK_UPSTREAM]);
   git(["update-ref", "refs/remotes/origin/patch", pushed]);
   const tags = git(["tag", "-l", "fork-backup/*"]);
   if (tags) git(["tag", "-d", ...tags.split("\n")]);
@@ -419,6 +420,23 @@ scenario("8 the tail does not depend on who runs sync", () => {
     "ends ok": endOk(r),
     "range-diff shows only =": /=\d+ !0 <0 >0$/.test(line),
     note: line,
+  };
+});
+
+// `git fetch trunk` moves only the upstream ref. A trunk ref left behind it must not look up to date.
+scenario("9 trunk behind its upstream: up to date warns", () => {
+  reset();
+  git(["update-ref", TRUNK_UPSTREAM, T1]);
+  const r = sync(["--dry-run"]);
+  git(["update-ref", TRUNK_UPSTREAM, T0]);
+  const r2 = sync(["--dry-run"]);
+  return {
+    "prints up to date": r.out.includes("sync: up to date"),
+    "warns trunk lacks 1 commit": r.out.includes(
+      `sync: warning: ${trunkRef(policy)} lacks 1 commits of ${TRUNK_UPSTREAM}`,
+    ),
+    "no warning when trunk is at upstream": !r2.out.includes("sync: warning:"),
+    "dry-run exit 0": r.status === 0 && r2.status === 0,
   };
 });
 
