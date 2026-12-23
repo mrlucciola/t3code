@@ -33,6 +33,7 @@ Run each command from the repository root.
 
 - `own`: `node fork/tools/own.mjs [--json]` lists the files the fork adds and the trunk files it touches.
 - `sync`: `node fork/tools/sync.mjs [--dry-run]` replays the stack on the trunk tip, rebuilds the tail, then runs `check` and `prove`.
+- `sync-test`: `node fork/tools/sync-test.mjs` runs `sync` in a throwaway clone and checks the refs, tags and work tree that it leaves.
 - `shrink`: `node fork/tools/shrink.mjs` lists absorbed commits, fork names that trunk uses, and `upstream(...)` commits to give back.
 - `new-feature`: `node fork/tools/new-feature.mjs <feature> <package-dir>...` creates `<package-dir>/src/fork/<feature>/` with a `fork_<feature>` flag reader.
 - `prove`: `node fork/tools/prove.mjs [--quick]` runs trunk's code against the fork's wire data and database.
