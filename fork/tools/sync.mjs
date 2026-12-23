@@ -11,6 +11,16 @@ import { regenFromRef } from "./regen.mjs";
 const SKILL = "fork/skills/fork-sync/SKILL.md";
 const TAIL_SUBJECT = (policy) =>
   `fork(${policy.generated.feature}): regenerate package.json for bun`;
+// The tail is generated, so who runs sync must not change it: range-diff then pairs it as `=`,
+// and one parent and tree give one SHA on every machine.
+const TAIL_ID = {
+  GIT_AUTHOR_NAME: "fork-sync",
+  GIT_AUTHOR_EMAIL: "fork-sync@invalid",
+  GIT_AUTHOR_DATE: "1700000000 +0000",
+  GIT_COMMITTER_NAME: "fork-sync",
+  GIT_COMMITTER_EMAIL: "fork-sync@invalid",
+  GIT_COMMITTER_DATE: "1700000000 +0000",
+};
 
 const isTail = (c, policy) => c.class === "fork" && c.feature === policy.generated.feature;
 
@@ -79,7 +89,10 @@ export function buildTail(top, { oldTail = null, policy = loadPolicy() } = {}) {
   const tree = git(["mktree", "-z"], { input: [...kept, added].join("\0") + "\0" });
   if (oldTail && git(["rev-parse", `${oldTail}^`]) === top && commitMeta(oldTail).tree === tree)
     return oldTail;
-  return git(["commit-tree", tree, "-p", top], { input: `${TAIL_SUBJECT(policy)}\n` });
+  return git(["commit-tree", tree, "-p", top], {
+    input: `${TAIL_SUBJECT(policy)}\n`,
+    env: TAIL_ID,
+  });
 }
 
 // Pure core: head SHA in, new head SHA out. `onto` null replays on the stack's own base (--regen-tail).
