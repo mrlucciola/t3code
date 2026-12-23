@@ -36,7 +36,7 @@ Run each command from the repository root.
 - `sync-test`: `node fork/tools/sync-test.mjs` runs `sync` in a throwaway clone and checks the refs, tags and work tree that it leaves.
 - `shrink`: `node fork/tools/shrink.mjs` lists absorbed commits, fork names that trunk uses, and `upstream(...)` commits to give back.
 - `new-feature`: `node fork/tools/new-feature.mjs <feature> <package-dir>...` creates `<package-dir>/src/fork/<feature>/` with a `fork_<feature>` flag reader.
-- `prove`: `node fork/tools/prove.mjs [--quick]` runs trunk's code against the fork's wire data and database.
+- `prove`: `node fork/tools/prove.mjs [--quick] [--keybindings <file>]` runs trunk's code against the fork's wire data, database and, if given, a real `keybindings.json` (read as a copy).
 - `check`: `node fork/tools/check.mjs --range trunk..HEAD` checks each stack commit against the laws.
 
 If `sync` reports a conflict, or `shrink` reports an item, follow `fork/skills/fork-sync/SKILL.md`.

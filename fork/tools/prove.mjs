@@ -1,7 +1,7 @@
 // Law 10: prove the fork stays wire- and data-compatible with trunk (laws 4, 5).
-// Usage: node fork/tools/prove.mjs [--trunk <sha>] [--quick] [--db <file>]
+// Usage: node fork/tools/prove.mjs [--trunk <sha>] [--quick] [--db <file>] [--keybindings <file>]
 // Extracts trunk sources at <sha> into .tmp/fork-prove/<sha>/, links the work tree's installed
-// third-party modules beside them, then runs prove-decode.mjs and (unless --quick) prove-db.mjs.
+// third-party modules beside them, then runs the prove-*.mjs steps.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -31,12 +31,13 @@ const DEP_SOURCES = ["apps/server", "packages/shared", "packages/contracts", "."
 const MARKER = ".prove-complete";
 
 function parseArgs(argv) {
-  const out = { trunk: null, quick: false, db: null };
+  const out = { trunk: null, quick: false, db: null, keybindings: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--quick") out.quick = true;
     else if (a === "--trunk") out.trunk = argv[++i];
     else if (a === "--db") out.db = argv[++i];
+    else if (a === "--keybindings") out.keybindings = argv[++i];
     else throw new Error(`unknown argument: ${a}`);
   }
   return out;
@@ -137,6 +138,10 @@ console.log(`trunk ${sha}`);
 const dir = ensureExtract(sha);
 const failed = [];
 if (!run("prove-decode.mjs", ["--trunk-dir", dir])) failed.push("decode");
+// Opt-in: CI and fresh checkouts have no keybindings.json from a real server.
+if (!opts.keybindings) console.log("unverified prove-keybindings: no --keybindings file");
+else if (!run("prove-keybindings.mjs", ["--trunk-dir", dir, "--file", opts.keybindings]))
+  failed.push("keybindings");
 if (opts.quick) console.log("unverified prove-db: skipped by --quick");
 else if (!run("prove-db.mjs", ["--trunk-dir", dir, ...(opts.db ? ["--db", opts.db] : [])]))
   failed.push("db");
