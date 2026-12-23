@@ -192,6 +192,54 @@ expectRange(
     }),
     null,
   );
+  // Arguments, JSX attribute values and path-string statements must not assign or update.
+  const registered = (line) =>
+    commit([BASE], "fork(x): register", {
+      [main]:
+        at(main) +
+        'import { registerX, XPanel } from "./fork/x/register";\n' +
+        line +
+        " // fork(x)\n",
+    });
+  expectRange(
+    "addOnly bad (assignment in arguments)",
+    registered("registerX(off = true);"),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly bad (update in arguments)",
+    registered("registerX(count++);"),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly bad (assignment in JSX attribute)",
+    registered("<XPanel on={off = 1} />"),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly bad (assignment of a path string)",
+    registered('config.entry = "./fork/x/main";'),
+    "addOnly",
+    main,
+  );
+  expectRange(
+    "addOnly good (call with arguments)",
+    registered('registerX({ mode: "a=b" }, (e) => e.n >= 1);'),
+    null,
+  );
+  expectRange(
+    "addOnly good (JSX attributes)",
+    registered('<XPanel mode="a" on={(v) => v === 1} {...props} />'),
+    null,
+  );
+  expectRange(
+    "addOnly good (declaration with a path string)",
+    registered('const XLazy = lazy(() => import("./fork/x/panel"));'),
+    null,
+  );
 }
 
 // generated

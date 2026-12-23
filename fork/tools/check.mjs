@@ -84,32 +84,40 @@ function namesImportedFrom(text, mark) {
   return names;
 }
 
-// `text` without the inside of each bracket pair, or null if the brackets do not balance.
-function outside(text, open, close) {
+// `text` split into [outside, inside] of each bracket pair, or null if the brackets do not balance.
+function split(text, open, close) {
   let depth = 0;
-  let out = "";
+  const parts = ["", ""];
   for (const ch of text) {
     if (ch === close && --depth < 0) return null;
-    if (depth === 0) out += ch;
+    parts[depth === 0 ? 0 : 1] += ch;
     if (ch === open) depth++;
   }
-  return depth === 0 ? out : null;
+  return depth === 0 ? parts : null;
 }
 
+// True if code with its strings emptied holds an assignment (`=`, `+=`, `??=`, ...), `++` or `--`.
+// Comparisons and `=>` do not count. Code inside a template `${}` is not seen.
+const mutates = (code) => /=|\+\+|--/.test(code.replace(/[=!]==?|=>|(?<![<>])[<>]=/g, ""));
+
 // One use of a fork binding: bare, called once, or one self-closing JSX element.
-// Arguments and JSX attributes are not checked.
+// Arguments and JSX attribute values must not assign or update.
 function onlyUses(code, names) {
   const call = /^(?:await\s+)?([A-Za-z_$][\w$]*)(?:\.[\w$]+)*\s*(\(.*\))?$/s.exec(code);
-  if (call) return names.includes(call[1]) && (!call[2] || outside(call[2], "(", ")") === "()");
+  if (call) {
+    const args = call[2] ?? "()";
+    return names.includes(call[1]) && split(args, "(", ")")?.[0] === "()" && !mutates(args);
+  }
   const jsx = /^<([A-Za-z_$][\w$]*)(?:\.[\w$]+)*(\s.*)?\/>$/s.exec(code);
-  const attrs = jsx && outside(jsx[2] ?? "", "{", "}");
-  return attrs !== null && names.includes(jsx[1]) && !/[<>]/.test(attrs);
+  const attrs = jsx && split(jsx[2] ?? "", "{", "}");
+  return attrs !== null && names.includes(jsx[1]) && !/[<>]/.test(attrs[0]) && !mutates(attrs[1]);
 }
 
 // A registration line holds one statement before the comment marker: one that names the
 // feature's home path in a string, or one use of a binding imported from that path.
-// Other code on the line, comment or not, is a trunk edit.
-function registers(line, { pathMark, commentMark, names }) {
+// Other code on the line, comment or not, is a trunk edit. In a script, a path-string statement
+// must not assign or update, except to declare a new name. Other files use `=` for attributes.
+function registers(line, { pathMark, commentMark, names, script }) {
   const cut = line.indexOf(commentMark);
   const code = cut === -1 ? line : line.slice(0, cut);
   const bare = code
@@ -119,7 +127,10 @@ function registers(line, { pathMark, commentMark, names }) {
     .trim();
   if (bare === "") return true;
   if (bare.includes(";")) return false;
-  if (quoted(code).some((s) => s.includes(pathMark))) return true;
+  if (quoted(code).some((s) => s.includes(pathMark))) {
+    const declared = bare.replace(/^(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*=/, "");
+    return !script || !mutates(declared);
+  }
   return cut !== -1 && onlyUses(bare, names);
 }
 
@@ -137,7 +148,9 @@ function addOnly(c, { policy, baseHas, readNew }) {
     .filter((ch) => {
       if (ch.removed > reg.maxRemovedLines || ch.added > reg.maxAddedLines) return true;
       const names = namesImportedFrom(readNew(c, ch.path) ?? "", pathMark);
-      return ch.addedLines.some((line) => !registers(line, { pathMark, commentMark, names }));
+      const script = /\.[cm]?[jt]sx?$/.test(ch.path);
+      const ctx = { pathMark, commentMark, names, script };
+      return ch.addedLines.some((line) => !registers(line, ctx));
     })
     .map((ch) => fail(policy, "addOnly", ch.path));
 }
