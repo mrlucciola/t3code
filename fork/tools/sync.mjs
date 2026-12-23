@@ -222,6 +222,27 @@ function main(argv) {
 
   const head = resolve(opts.head);
   const isHEAD = head === resolve("HEAD");
+  const date = new Date().toISOString().slice(0, 10);
+  const backup = (sha, what) => {
+    const existing = git(["tag", "--points-at", sha, "-l", "fork-backup/*"]);
+    if (existing) return console.log(`sync: backup exists ${existing.split("\n")[0]}`);
+    const tag = `fork-backup/${date}-${sha.slice(0, 10)}`;
+    git(["tag", tag, sha]);
+    console.log(`sync: backup ${tag} (${what})`);
+  };
+  // A force push of the new head replaces the pushed head, so the pushed head needs a tag too.
+  const branch = git(["rev-parse", "--symbolic-full-name", opts.head], { allowFail: true });
+  const pushedRef = branch?.startsWith("refs/heads/") ? `origin/${branch.slice(11)}` : null;
+  const pushed =
+    pushedRef &&
+    git(["rev-parse", "-q", "--verify", `refs/remotes/${pushedRef}^{commit}`], { allowFail: true });
+  const keepPushed = (newHead) => {
+    if (
+      pushed &&
+      git(["merge-base", "--is-ancestor", pushed, newHead], { allowFail: true }) === null
+    )
+      backup(pushed, pushedRef);
+  };
   const base = mergeBase(head, trunk);
   const commits = stack(base, head, policy);
   const tail = commits.filter((c) => isTail(c, policy)).at(-1);
@@ -232,6 +253,7 @@ function main(argv) {
   if (!opts.regenTail && base === trunk && tailIsCurrent(commits, policy)) {
     console.log("sync: up to date");
     if (opts.dryRun) return 0;
+    keepPushed(head);
     verify(head, base, head, true);
     return done();
   }
@@ -253,17 +275,12 @@ function main(argv) {
   const result = rebuild(head, { onto, policy });
   if (result.sha === head) {
     console.log("sync: rebuild: no change");
+    keepPushed(head);
     verify(head, base, head, true);
     return done();
   }
-  const date = new Date().toISOString().slice(0, 10);
-  const tag = `fork-backup/${date}-${head.slice(0, 10)}`;
-  const existing = git(["tag", "--points-at", head, "-l", "fork-backup/*"]);
-  if (existing) console.log(`sync: backup exists ${existing.split("\n")[0]}`);
-  else {
-    git(["tag", tag, head]);
-    console.log(`sync: backup ${tag}`);
-  }
+  backup(head, "head");
+  keepPushed(result.sha);
   console.log(
     `sync: rebuild ${result.sha.slice(0, 10)} (${result.results.length} replayed, tail last)`,
   );
